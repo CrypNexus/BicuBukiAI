@@ -3,6 +3,7 @@
 </style></head><body><div class="app"><aside class="side"><div class="brand">✦ BicuBukiAiLab<small>by Biscuit Production</small></div><button class="nav active" data-page="home">⌂ Dashboard</button><button class="nav" data-page="create">＋ Create bot</button><button class="nav" data-page="bots">◈ My bots</button><button class="nav" data-page="settings">⚙ Settings</button></aside><main class="main" id="main"></main></div>
 <script>
 const DB='biculab_bots',APIKEY='biculab_gemini_key';let bots=read(),page='home',editing=null,chatBot=null;
+const savedTheme=localStorage.getItem('biculab_theme');if(savedTheme){const palette={purple:'#a18aff',blue:'#64a8ff',green:'#68d6a0',pink:'#f28bc8',orange:'#ffad66'};if(palette[savedTheme])document.documentElement.style.setProperty('--accent',palette[savedTheme]);}
 function read(){try{return JSON.parse(localStorage.getItem(DB))||[]}catch{return[]}}function save(){localStorage.setItem(DB,JSON.stringify(bots))}const $=s=>document.querySelector(s);function esc(s=''){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
 function go(p){page=p;document.querySelectorAll('.nav').forEach(x=>x.classList.toggle('active',x.dataset.page===p));render()}document.querySelectorAll('.nav').forEach(x=>x.onclick=()=>go(x.dataset.page));
 function top(k,t,s,btn=''){return '<div class="top"><div><div class="eyebrow">'+k+'</div><h1>'+t+'</h1><div class="muted">'+s+'</div></div>'+btn+'</div>'}
@@ -14,6 +15,71 @@ if(page==='create'){let b=bots.find(x=>x.id===editing);m.innerHTML=top('BOT BUIL
 if(page==='settings'){m.innerHTML=top('CONNECTIONS','Settings','Connect Gemini to enable real responses.')+'<div class="panel"><h2>Google Gemini API</h2><p class="muted">Paste your own API key. Get one from Google AI Studio.</p><div class="field"><label>API key</label><input id="key" type="password" autocomplete="off" placeholder="Gemini API key" value="'+esc(localStorage.getItem(APIKEY)||'')+'"></div><div class="field"><label>Model</label><select id="model"><option value="gemini-2.5-flash">Gemini 2.5 Flash</option><option value="gemini-2.0-flash">Gemini 2.0 Flash (if enabled for your key)</option></select></div><div class="notice">Prototype security: the key is saved in this browser's local storage and sent directly to Google's API. Anyone with access to this browser profile may be able to retrieve it. Do not share the key or commit it to GitHub. A public multi-user app needs a secure backend. Bots and chats are local to this browser; no cloud sync yet.</div><p><button class="btn primary" id="savekey">Save key</button> <button class="btn" id="removekey">Remove key</button> <a class="btn" href="https://aistudio.google.com/app/apikey" target="_blank" rel="noreferrer">Get API key ↗</a></p></div>';$('#model').value=localStorage.getItem('biculab_model')||'gemini-2.5-flash';$('#savekey').onclick=()=>{localStorage.setItem(APIKEY,$('#key').value.trim());localStorage.setItem('biculab_model',$('#model').value);alert('Settings saved in this browser.')};$('#removekey').onclick=()=>{localStorage.removeItem(APIKEY);$('#key').value='';alert('Key removed.')}}
 if(page==='chat'){let b=bots.find(x=>x.id===chatBot);if(!b){go('bots');return}m.innerHTML=top('BOT CHAT',esc(b.avatar)+' '+esc(b.name),esc(b.personality),'<button class="btn" id="back">← My bots</button>')+'<div class="chatbox"><div class="transcript" id="transcript"></div><div class="composer"><textarea id="message" placeholder="Message '+esc(b.name)+'..."></textarea><button class="btn primary" id="send">Send ↑</button></div></div>';$('#back').onclick=()=>go('bots');let history=b.chats||[];if(!history.length)history.push({role:'assistant',text:b.welcome});function bubble(role,text){let d=document.createElement('div');d.className='bubble '+role;d.textContent=text;$('#transcript').append(d);$('#transcript').scrollTop=$('#transcript').scrollHeight}history.forEach(x=>bubble(x.role==='user'?'user':'ai',x.text));async function send(){let input=$('#message'),text=input.value.trim();if(!text)return;input.value='';history.push({role:'user',text});bubble('user',text);$('#send').disabled=true;try{let reply=await gemini(b,history);history.push({role:'assistant',text:reply});bubble('ai',reply)}catch(err){let msg='AI request failed: '+err.message;history.push({role:'assistant',text:msg});bubble('ai',msg)}finally{b.chats=history;save();$('#send').disabled=false}}$('#send').onclick=send;$('#message').onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();send()}}}}
 function openChat(id){chatBot=id;go('chat')}
-async function gemini(bot,history){let key=localStorage.getItem(APIKEY);if(!key)throw Error('Add your Gemini API key in Settings first.');let model=localStorage.getItem('biculab_model')||'gemini-2.5-flash';let contents=history.filter(x=>x.role==='user'||x.role==='assistant').slice(-20).map(x=>({role:x.role==='assistant'?'model':'user',parts:[{text:x.text}]}));let r=await fetch('https://generativelanguage.googleapis.com/v1beta/models/'+encodeURIComponent(model)+':generateContent?key='+encodeURIComponent(key),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({system_instruction:{parts:[{text:'You are '+bot.name+'. Personality: '+bot.personality+'. Instructions: '+bot.instructions}]},contents,generationConfig:{temperature:.8}})});let data=await r.json();if(!r.ok)throw Error(data.error?.message||'Gemini API error '+r.status);return data.candidates?.[0]?.content?.parts?.map(x=>x.text||'').join('')||'No text returned.'}
+async function gemini(bot,history){
+ const key=localStorage.getItem(APIKEY);
+ if(!key)throw Error('Add your Gemini API key in Settings first.');
+ const model=localStorage.getItem('biculab_model')||'gemini-2.5-flash';
+ const contents=history.filter(x=>x.role==='user'||x.role==='assistant').slice(-20).map(x=>({role:x.role==='assistant'?'model':'user',parts:[{text:x.text}]}));
+ const declarations=[
+  {name:'create_bot',description:'Create a new AI bot inside this app.',parameters:{type:'OBJECT',properties:{name:{type:'STRING'},personality:{type:'STRING'},instructions:{type:'STRING'},avatar:{type:'STRING'}},required:['name','personality','instructions']}},
+  {name:'rename_bot',description:'Rename an existing bot. Use the exact current bot name.',parameters:{type:'OBJECT',properties:{current_name:{type:'STRING'},new_name:{type:'STRING'}},required:['current_name','new_name']}},
+  {name:'update_bot',description:'Update the personality or instructions of an existing bot.',parameters:{type:'OBJECT',properties:{bot_name:{type:'STRING'},personality:{type:'STRING'},instructions:{type:'STRING'}},required:['bot_name']}},
+  {name:'delete_bot',description:'Delete an existing bot after asking the user for confirmation.',parameters:{type:'OBJECT',properties:{bot_name:{type:'STRING'}},required:['bot_name']}},
+  {name:'list_bots',description:'List bots currently saved in this app.',parameters:{type:'OBJECT',properties:{},required:[]}},
+  {name:'change_theme',description:'Change the in-app accent color.',parameters:{type:'OBJECT',properties:{theme:{type:'STRING',enum:['purple','blue','green','pink','orange']}},required:['theme']}},
+  {name:'open_page',description:'Navigate to a page inside this app.',parameters:{type:'OBJECT',properties:{page:{type:'STRING',enum:['dashboard','create bot','my bots','settings']}},required:['page']}}
+ ];
+ async function runTool(name,args){
+  const findBot=n=>bots.find(x=>x.name.toLowerCase()===String(n||'').toLowerCase());
+  if(name==='create_bot'){
+   if(!args.name||!args.personality||!args.instructions)return 'Missing required bot details.';
+   const b={id:Date.now().toString()+Math.random().toString(36).slice(2,6),name:String(args.name).slice(0,40),avatar:String(args.avatar||'🤖').slice(0,4),personality:String(args.personality).slice(0,80),instructions:String(args.instructions).slice(0,5000),welcome:'Hello! What can I help you with?',chats:[]};
+   bots.unshift(b);save();if(page==='bots'||page==='home')render();return 'Created bot "'+b.name+'" successfully.';
+  }
+  if(name==='rename_bot'){
+   const b=findBot(args.current_name);if(!b)return 'I could not find a bot named "'+args.current_name+'".';
+   if(!args.new_name)return 'A new name is required.';
+   const old=b.name;b.name=String(args.new_name).slice(0,40);save();if(page==='bots'||page==='home'||page==='chat')render();return 'Renamed "'+old+'" to "'+b.name+'".';
+  }
+  if(name==='update_bot'){
+   const b=findBot(args.bot_name);if(!b)return 'I could not find that bot.';
+   if(args.personality)b.personality=String(args.personality).slice(0,80);
+   if(args.instructions)b.instructions=String(args.instructions).slice(0,5000);
+   save();if(page==='bots'||page==='home'||page==='chat')render();return 'Updated "'+b.name+'".';
+  }
+  if(name==='delete_bot'){
+   const b=findBot(args.bot_name);if(!b)return 'I could not find that bot.';
+   if(!confirm('The AI wants to delete "'+b.name+'". Allow this?'))return 'Deletion cancelled by user.';
+   bots=bots.filter(x=>x.id!==b.id);save();if(chatBot===b.id){chatBot=null;go('bots')}else if(page==='bots'||page==='home')render();return 'Deleted "'+b.name+'".';
+  }
+  if(name==='list_bots')return bots.length?bots.map(x=>x.name+' ('+x.personality+')').join('\n'):'There are no bots yet.';
+  if(name==='change_theme'){
+   const colors={purple:'#a18aff',blue:'#64a8ff',green:'#68d6a0',pink:'#f28bc8',orange:'#ffad66'};
+   const c=colors[args.theme];if(!c)return 'That theme is not supported.';
+   document.documentElement.style.setProperty('--accent',c);localStorage.setItem('biculab_theme',args.theme);return 'Changed the app accent to '+args.theme+'.';
+  }
+  if(name==='open_page'){
+   const pages={'dashboard':'home','create bot':'create','my bots':'bots','settings':'settings'};
+   const p=pages[String(args.page||'').toLowerCase()];if(!p)return 'Unknown page.';
+   go(p);return 'Opened '+args.page+'.';
+  }
+  return 'Unknown in-app action.';
+ }
+ const endpoint='https://generativelanguage.googleapis.com/v1beta/models/'+encodeURIComponent(model)+':generateContent?key='+encodeURIComponent(key);
+ const system='You are '+bot.name+'. Personality: '+bot.personality+'. Instructions: '+bot.instructions+'\n\nYou are also the in-app assistant for BicuBukiAiLab. You may use the provided functions ONLY to change this app itself. You cannot control the computer, browser outside this app, or other websites. If a user asks to delete a bot, ALWAYS ask for confirmation in chat before calling delete_bot. For create/rename/theme/navigation requests, perform the requested action and clearly report what happened. Never claim an action succeeded unless its function result confirms it.';
+ for(let turn=0;turn<5;turn++){
+  const r=await fetch(endpoint,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({system_instruction:{parts:[{text:system}]},contents,tools:[{function_declarations:declarations}],tool_config:{function_calling_config:{mode:'AUTO'}},generationConfig:{temperature:.7}})});
+  const data=await r.json();if(!r.ok)throw Error(data.error?.message||'Gemini API error '+r.status);
+  const candidate=data.candidates?.[0];const parts=candidate?.content?.parts||[];
+  const calls=parts.filter(p=>p.functionCall);
+  if(!calls.length)return parts.map(p=>p.text||'').filter(Boolean).join('\n')||'No text returned.';
+  contents.push(candidate.content);
+  const responses=[];
+  for(const part of calls){const result=await runTool(part.functionCall.name,part.functionCall.args||{});responses.push({functionResponse:{name:part.functionCall.name,response:{result}}});}
+  contents.push({role:'user',parts:responses});
+ }
+ return 'I completed the available in-app actions, but the response reached its action limit. Ask me to continue if needed.';
+}
+
 render();
 </script></body></html>
